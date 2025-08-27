@@ -1,0 +1,1089 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ================================
+// AUTHENTICATION & USERS
+// ================================
+
+model User {
+  id          String   @id @default(uuid())
+  email       String   @unique
+  password    String
+  isActive    Boolean  @default(true)
+  lastLoginAt DateTime?
+  loginAttempts Int    @default(0)
+  lockedUntil DateTime?
+  
+  // Profile
+  profile     UserProfile?
+  
+  // Relationships
+  employee    Employee?
+  sessions    UserSession[]
+  auditLogs   AuditLog[]
+  
+  // Timestamps
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("users")
+}
+
+model UserProfile {
+  id         String    @id @default(uuid())
+  userId     String    @unique
+  firstName  String
+  lastName   String
+  avatar     String?
+  phone      String?
+  timezone   String    @default("Asia/Kolkata")
+  language   String    @default("en")
+  theme      String    @default("light")
+  
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  
+  @@map("user_profiles")
+}
+
+model UserSession {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  type      SessionType
+  expiresAt DateTime
+  isActive  Boolean  @default(true)
+  deviceInfo String?
+  ipAddress String?
+  
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("user_sessions")
+}
+
+enum SessionType {
+  ACCESS
+  REFRESH
+  RESET_PASSWORD
+}
+
+// ================================
+// ROLE-BASED ACCESS CONTROL
+// ================================
+
+model Role {
+  id          String        @id @default(uuid())
+  name        String        @unique
+  description String?
+  isActive    Boolean       @default(true)
+  
+  permissions RolePermission[]
+  employees   Employee[]
+  
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  
+  @@map("roles")
+}
+
+model Permission {
+  id          String        @id @default(uuid())
+  name        String        @unique
+  resource    String        // e.g., "employee", "payroll", "attendance"
+  action      String        // e.g., "create", "read", "update", "delete"
+  description String?
+  
+  roles       RolePermission[]
+  
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+// ================================
+// ORGANIZATION & EMPLOYEES
+// ================================
+
+model Organization {
+  id                String            @id @default(uuid())
+  name              String
+  logo              String?
+  email             String?
+  phone             String?
+  address           String?
+  website           String?
+  
+  // Settings
+  settings          OrganizationSettings?
+  
+  // Structure
+  departments       Department[]
+  locations         Location[]
+  employees         Employee[]
+  
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  
+  @@map("organizations")
+}
+
+model OrganizationSettings {
+  id                String       @id @default(uuid())
+  organizationId    String       @unique
+  
+  // Working hours
+  workingHoursStart String       @default("09:00")
+  workingHoursEnd   String       @default("18:00")
+  workingDays       Int[]        @default([1, 2, 3, 4, 5]) // Monday to Friday
+  
+  // Attendance settings
+  allowLateCheckin  Boolean      @default(true)
+  lateThresholdMins Int          @default(15)
+  halfDayThresholdHours Float    @default(4.0)
+  
+  // Leave settings
+  leaveAccrualEnabled Boolean    @default(true)
+  leaveAccrualRate    Float      @default(1.67) // days per month
+  
+  // Payroll settings
+  payrollCurrency   String       @default("INR")
+  payrollFrequency  PayrollFrequency @default(MONTHLY)
+  
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  
+  @@map("organization_settings")
+}
+
+enum PayrollFrequency {
+  WEEKLY
+  BI_WEEKLY
+  MONTHLY
+  QUARTERLY
+  ANNUALLY
+}
+
+model Department {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?
+  headId         String?
+  parentId       String?
+  isActive       Boolean      @default(true)
+  
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  head           Employee?    @relation("DepartmentHead", fields: [headId], references: [id])
+  parent         Department?  @relation("DepartmentHierarchy", fields: [parentId], references: [id])
+  children       Department[] @relation("DepartmentHierarchy")
+  
+  employees      Employee[]
+  
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  
+  @@unique([organizationId, name])
+  @@map("departments")
+}
+
+model Location {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  address        String
+  city           String
+  state          String
+  country        String       @default("India")
+  postalCode     String?
+  latitude       Float?
+  longitude      Float?
+  radius         Int?         // in meters for GPS attendance
+  
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employees      Employee[]
+  attendance     Attendance[]
+  
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  
+  @@map("locations")
+}
+
+model Employee {
+  id                  String            @id @default(uuid())
+  organizationId      String
+  userId              String?           @unique
+  employeeId          String            @unique
+  
+  // Personal Information
+  firstName           String
+  lastName            String
+  email               String            @unique
+  phone               String?
+  dateOfBirth         DateTime?
+  gender              Gender?
+  maritalStatus       MaritalStatus?
+  bloodGroup          String?
+  emergencyContactName String?
+  emergencyContactPhone String?
+  
+  // Work Information
+  departmentId        String?
+  locationId          String?
+  roleId              String?
+  managerId           String?
+  jobTitle            String
+  employmentType      EmploymentType
+  workSchedule        WorkSchedule      @default(FULL_TIME)
+  
+  // Employment Details
+  hireDate            DateTime
+  confirmationDate    DateTime?
+  terminationDate     DateTime?
+  probationPeriod     Int?              // in months
+  noticePeriod        Int?              // in days
+  
+  // Compensation
+  salary              Decimal           @db.Decimal(15,2)
+  currency            String            @default("INR")
+  
+  // Status
+  status              EmployeeStatus    @default(ACTIVE)
+  isActive            Boolean           @default(true)
+  
+  // Documents & Assets
+  documents           EmployeeDocument[]
+  assets              EmployeeAsset[]
+  
+  // Relationships
+  organization        Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user                User?             @relation(fields: [userId], references: [id])
+  department          Department?       @relation(fields: [departmentId], references: [id])
+  location            Location?         @relation(fields: [locationId], references: [id])
+  role                Role?             @relation(fields: [roleId], references: [id])
+  manager             Employee?         @relation("EmployeeManager", fields: [managerId], references: [id])
+  subordinates        Employee[]        @relation("EmployeeManager")
+  
+  // Department Head relationship
+  departmentHeadOf    Department[]      @relation("DepartmentHead")
+  
+  // HRMS Modules
+  attendance          Attendance[]
+  leaveRequests       LeaveRequest[]
+  leaveBalances       LeaveBalance[]
+  payrollRecords      PayrollRecord[]
+  performanceReviews  PerformanceReview[]
+  expenses            Expense[]
+  
+  // Recruitment (if they were a candidate)
+  candidateApplications CandidateApplication[]
+  
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  
+  @@unique([organizationId, employeeId])
+  @@map("employees")
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+  DIVORCED
+  WIDOWED
+  SEPARATED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  TEMPORARY
+  INTERN
+  CONSULTANT
+}
+
+enum WorkSchedule {
+  FULL_TIME
+  PART_TIME
+  FLEXIBLE
+  REMOTE
+  HYBRID
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+  TERMINATED
+  RESIGNED
+  RETIRED
+}
+
+model EmployeeDocument {
+  id         String     @id @default(uuid())
+  employeeId String
+  type       DocumentType
+  name       String
+  fileName   String
+  filePath   String
+  fileSize   Int
+  mimeType   String
+  uploadedBy String
+  expiryDate DateTime?
+  
+  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  
+  @@map("employee_documents")
+}
+
+enum DocumentType {
+  RESUME
+  AADHAR_CARD
+  PAN_CARD
+  PASSPORT
+  DRIVING_LICENSE
+  EDUCATIONAL_CERTIFICATE
+  EXPERIENCE_LETTER
+  SALARY_SLIP
+  BANK_STATEMENT
+  OTHER
+}
+
+model EmployeeAsset {
+  id              String      @id @default(uuid())
+  employeeId      String
+  assetType       AssetType
+  name            String
+  description     String?
+  serialNumber    String?
+  assignedDate    DateTime
+  returnDate      DateTime?
+  condition       AssetCondition @default(GOOD)
+  value           Decimal?    @db.Decimal(10,2)
+  
+  employee        Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  @@map("employee_assets")
+}
+
+enum AssetType {
+  LAPTOP
+  DESKTOP
+  MOBILE
+  TABLET
+  ACCESSORIES
+  FURNITURE
+  VEHICLE
+  OTHER
+}
+
+enum AssetCondition {
+  EXCELLENT
+  GOOD
+  FAIR
+  POOR
+  DAMAGED
+}
+
+// ================================
+// ATTENDANCE MANAGEMENT
+// ================================
+
+model Attendance {
+  id              String          @id @default(uuid())
+  employeeId      String
+  locationId      String?
+  date            DateTime        @db.Date
+  checkIn         DateTime?
+  checkOut        DateTime?
+  breakDuration   Int?            // in minutes
+  totalHours      Float?
+  overtimeHours   Float?
+  
+  // Attendance method
+  checkInMethod   AttendanceMethod
+  checkOutMethod  AttendanceMethod?
+  
+  // GPS coordinates
+  checkInLat      Float?
+  checkInLng      Float?
+  checkOutLat     Float?
+  checkOutLng     Float?
+  
+  // QR/Biometric data
+  checkInQrCode   String?
+  checkOutQrCode  String?
+  biometricData   String?
+  
+  // Status
+  status          AttendanceStatus @default(PRESENT)
+  isLate          Boolean         @default(false)
+  isEarlyLeave    Boolean         @default(false)
+  
+  // Approval
+  isApproved      Boolean         @default(false)
+  approvedBy      String?
+  approvedAt      DateTime?
+  
+  // Notes
+  notes           String?
+  systemNotes     String?
+  
+  employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  location        Location?       @relation(fields: [locationId], references: [id])
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  @@unique([employeeId, date])
+  @@map("attendance")
+}
+
+enum AttendanceMethod {
+  GPS
+  QR_CODE
+  BIOMETRIC
+  MANUAL
+  WEB
+  MOBILE
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LATE
+  ON_LEAVE
+  HOLIDAY
+  WEEKEND
+}
+
+// ================================
+// LEAVE MANAGEMENT
+// ================================
+
+model LeaveType {
+  id                String              @id @default(uuid())
+  name              String              @unique
+  description       String?
+  maxDaysPerYear    Int?
+  maxConsecutiveDays Int?
+  isCarryForward    Boolean             @default(false)
+  carryForwardLimit Int?
+  requiresApproval  Boolean             @default(true)
+  isActive          Boolean             @default(true)
+  
+  leaveRequests     LeaveRequest[]
+  leaveBalances     LeaveBalance[]
+  
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  
+  @@map("leave_types")
+}
+
+model LeaveBalance {
+  id              String      @id @default(uuid())
+  employeeId      String
+  leaveTypeId     String
+  year            Int
+  allocated       Float       @default(0)
+  used            Float       @default(0)
+  balance         Float       @default(0)
+  carryForward    Float       @default(0)
+  
+  employee        Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType       LeaveType   @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  @@unique([employeeId, leaveTypeId, year])
+  @@map("leave_balances")
+}
+
+model LeaveRequest {
+  id              String         @id @default(uuid())
+  employeeId      String
+  leaveTypeId     String
+  fromDate        DateTime       @db.Date
+  toDate          DateTime       @db.Date
+  totalDays       Float
+  reason          String
+  status          LeaveStatus    @default(PENDING)
+  
+  // Approval workflow
+  approvedBy      String?
+  approvedAt      DateTime?
+  rejectedBy      String?
+  rejectedAt      DateTime?
+  rejectionReason String?
+  
+  // Supporting documents
+  documents       LeaveDocument[]
+  
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType       LeaveType      @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+  
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  
+  @@map("leave_requests")
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  ON_LEAVE
+  COMPLETED
+}
+
+model LeaveDocument {
+  id             String       @id @default(uuid())
+  leaveRequestId String
+  fileName       String
+  filePath       String
+  fileSize       Int
+  mimeType       String
+  
+  leaveRequest   LeaveRequest @relation(fields: [leaveRequestId], references: [id], onDelete: Cascade)
+  
+  createdAt      DateTime     @default(now())
+  
+  @@map("leave_documents")
+}
+
+// ================================
+// PAYROLL MANAGEMENT
+// ================================
+
+model PayrollCycle {
+  id                String          @id @default(uuid())
+  name              String
+  year              Int
+  month             Int?
+  quarter           Int?
+  frequency         PayrollFrequency
+  startDate         DateTime        @db.Date
+  endDate           DateTime        @db.Date
+  payDate           DateTime        @db.Date
+  status            PayrollCycleStatus @default(DRAFT)
+  
+  payrollRecords    PayrollRecord[]
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@unique([year, month, frequency])
+  @@map("payroll_cycles")
+}
+
+enum PayrollCycleStatus {
+  DRAFT
+  PROCESSING
+  COMPLETED
+  PAID
+  CANCELLED
+}
+
+model PayrollRecord {
+  id                    String              @id @default(uuid())
+  employeeId            String
+  payrollCycleId        String
+  
+  // Basic Salary Components
+  basicSalary           Decimal             @db.Decimal(15,2)
+  hra                   Decimal             @default(0) @db.Decimal(15,2)
+  specialAllowance      Decimal             @default(0) @db.Decimal(15,2)
+  otherAllowances       Decimal             @default(0) @db.Decimal(15,2)
+  
+  // Deductions
+  pf                    Decimal             @default(0) @db.Decimal(15,2)
+  esi                   Decimal             @default(0) @db.Decimal(15,2)
+  professionalTax       Decimal             @default(0) @db.Decimal(15,2)
+  tds                   Decimal             @default(0) @db.Decimal(15,2)
+  otherDeductions       Decimal             @default(0) @db.Decimal(15,2)
+  
+  // Calculated Fields
+  grossSalary           Decimal             @db.Decimal(15,2)
+  totalDeductions       Decimal             @db.Decimal(15,2)
+  netSalary             Decimal             @db.Decimal(15,2)
+  
+  // Working Days & Hours
+  workingDays           Int
+  presentDays           Int
+  absentDays            Int
+  overtimeHours         Float               @default(0)
+  overtimeAmount        Decimal             @default(0) @db.Decimal(15,2)
+  
+  // Status
+  status                PayrollStatus       @default(DRAFT)
+  payslipGenerated      Boolean             @default(false)
+  payslipPath           String?
+  
+  // Additional Components
+  components            PayrollComponent[]
+  
+  employee              Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payrollCycle          PayrollCycle        @relation(fields: [payrollCycleId], references: [id], onDelete: Cascade)
+  
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  
+  @@unique([employeeId, payrollCycleId])
+  @@map("payroll_records")
+}
+
+enum PayrollStatus {
+  DRAFT
+  CALCULATED
+  APPROVED
+  PAID
+  CANCELLED
+}
+
+model PayrollComponent {
+  id               String        @id @default(uuid())
+  payrollRecordId  String
+  name             String
+  type             ComponentType
+  amount           Decimal       @db.Decimal(15,2)
+  isTaxable        Boolean       @default(true)
+  
+  payrollRecord    PayrollRecord @relation(fields: [payrollRecordId], references: [id], onDelete: Cascade)
+  
+  @@map("payroll_components")
+}
+
+enum ComponentType {
+  EARNING
+  DEDUCTION
+  REIMBURSEMENT
+}
+
+// ================================
+// PERFORMANCE MANAGEMENT
+// ================================
+
+model PerformanceCycle {
+  id                String              @id @default(uuid())
+  name              String
+  year              Int
+  quarter           Int?
+  startDate         DateTime            @db.Date
+  endDate           DateTime            @db.Date
+  status            PerformanceCycleStatus @default(ACTIVE)
+  
+  reviews           PerformanceReview[]
+  
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  
+  @@map("performance_cycles")
+}
+
+enum PerformanceCycleStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+model PerformanceReview {
+  id                  String            @id @default(uuid())
+  employeeId          String
+  reviewerId          String?
+  cycleId             String
+  
+  // Self Assessment
+  selfAssessmentScore Float?
+  selfAssessmentNotes String?
+  selfGoals           String?
+  selfAchievements    String?
+  
+  // Manager Assessment
+  managerScore        Float?
+  managerNotes        String?
+  managerFeedback     String?
+  
+  // Final Ratings
+  overallRating       Float?
+  status              ReviewStatus      @default(DRAFT)
+  
+  // Goals & Development
+  goals               PerformanceGoal[]
+  
+  employee            Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  cycle               PerformanceCycle  @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  
+  @@unique([employeeId, cycleId])
+  @@map("performance_reviews")
+}
+
+enum ReviewStatus {
+  DRAFT
+  SELF_ASSESSMENT_PENDING
+  MANAGER_REVIEW_PENDING
+  COMPLETED
+  CANCELLED
+}
+
+model PerformanceGoal {
+  id                String            @id @default(uuid())
+  reviewId          String
+  title             String
+  description       String
+  targetDate        DateTime?         @db.Date
+  weight            Float             @default(1.0)
+  status            GoalStatus        @default(NOT_STARTED)
+  progress          Float             @default(0)
+  
+  review            PerformanceReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  
+  @@map("performance_goals")
+}
+
+enum GoalStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  OVERDUE
+}
+
+// ================================
+// RECRUITMENT MANAGEMENT
+// ================================
+
+model JobPosting {
+  id                String               @id @default(uuid())
+  title             String
+  description       String
+  requirements      String
+  department        String?
+  location          String?
+  employmentType    EmploymentType
+  salaryMin         Decimal?             @db.Decimal(15,2)
+  salaryMax         Decimal?             @db.Decimal(15,2)
+  currency          String               @default("INR")
+  
+  // Posting Details
+  isActive          Boolean              @default(true)
+  publishedAt       DateTime?
+  closedAt          DateTime?
+  expiryDate        DateTime?
+  
+  // Application Settings
+  applicationDeadline DateTime?
+  maxApplications   Int?
+  
+  applications      CandidateApplication[]
+  
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  
+  @@map("job_postings")
+}
+
+model Candidate {
+  id                String               @id @default(uuid())
+  email             String               @unique
+  firstName         String
+  lastName          String
+  phone             String?
+  resume            String?
+  linkedinUrl       String?
+  portfolioUrl      String?
+  currentSalary     Decimal?             @db.Decimal(15,2)
+  expectedSalary    Decimal?             @db.Decimal(15,2)
+  noticePeriod      Int?                 // in days
+  
+  applications      CandidateApplication[]
+  
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  
+  @@map("candidates")
+}
+
+model CandidateApplication {
+  id                String             @id @default(uuid())
+  candidateId       String
+  jobPostingId      String
+  employeeId        String?            // If candidate becomes employee
+  
+  status            ApplicationStatus  @default(APPLIED)
+  appliedAt         DateTime           @default(now())
+  
+  // Interview Process
+  stages            ApplicationStage[]
+  
+  // Final Decision
+  selectedAt        DateTime?
+  rejectedAt        DateTime?
+  rejectionReason   String?
+  
+  candidate         Candidate          @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  jobPosting        JobPosting         @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  employee          Employee?          @relation(fields: [employeeId], references: [id])
+  
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  @@unique([candidateId, jobPostingId])
+  @@map("candidate_applications")
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SCREENING
+  INTERVIEWING
+  SELECTED
+  REJECTED
+  WITHDRAWN
+  ON_HOLD
+}
+
+model ApplicationStage {
+  id                String             @id @default(uuid())
+  applicationId     String
+  stage             InterviewStage
+  scheduledAt       DateTime?
+  completedAt       DateTime?
+  status            StageStatus        @default(PENDING)
+  feedback          String?
+  rating            Float?
+  interviewerNotes  String?
+  
+  application       CandidateApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  @@map("application_stages")
+}
+
+enum InterviewStage {
+  PHONE_SCREEN
+  TECHNICAL_ROUND_1
+  TECHNICAL_ROUND_2
+  MANAGER_ROUND
+  HR_ROUND
+  FINAL_ROUND
+}
+
+enum StageStatus {
+  PENDING
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+// ================================
+// EXPENSE MANAGEMENT
+// ================================
+
+model ExpenseCategory {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  description String?
+  maxAmount   Decimal?  @db.Decimal(10,2)
+  isActive    Boolean   @default(true)
+  
+  expenses    Expense[]
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  @@map("expense_categories")
+}
+
+model Expense {
+  id                String           @id @default(uuid())
+  employeeId        String
+  categoryId        String
+  title             String
+  description       String?
+  amount            Decimal          @db.Decimal(10,2)
+  currency          String           @default("INR")
+  expenseDate       DateTime         @db.Date
+  
+  // Receipt & Documentation
+  receipt           String?          // file path
+  receiptOcrText    String?          // OCR extracted text
+  receiptProcessed  Boolean          @default(false)
+  
+  // Approval Workflow
+  status            ExpenseStatus    @default(DRAFT)
+  submittedAt       DateTime?
+  approvedBy        String?
+  approvedAt        DateTime?
+  rejectedBy        String?
+  rejectedAt        DateTime?
+  rejectionReason   String?
+  
+  // Reimbursement
+  reimbursedAt      DateTime?
+  reimbursedAmount  Decimal?         @db.Decimal(10,2)
+  
+  employee          Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  category          ExpenseCategory  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  
+  @@map("expenses")
+}
+
+enum ExpenseStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  REIMBURSED
+  CANCELLED
+}
+
+// ================================
+// NOTIFICATIONS
+// ================================
+
+model Notification {
+  id          String             @id @default(uuid())
+  userId      String
+  type        NotificationType
+  title       String
+  message     String
+  data        Json?              // Additional data
+  isRead      Boolean            @default(false)
+  readAt      DateTime?
+  
+  // Push notification details
+  pushSent    Boolean            @default(false)
+  pushSentAt  DateTime?
+  emailSent   Boolean            @default(false)
+  emailSentAt DateTime?
+  
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  
+  @@map("notifications")
+}
+
+enum NotificationType {
+  ATTENDANCE_REMINDER
+  LEAVE_REQUEST_APPROVED
+  LEAVE_REQUEST_REJECTED
+  PAYSLIP_GENERATED
+  PERFORMANCE_REVIEW_DUE
+  EXPENSE_APPROVED
+  EXPENSE_REJECTED
+  SYSTEM_ANNOUNCEMENT
+  BIRTHDAY_REMINDER
+  WORK_ANNIVERSARY
+}
+
+// ================================
+// AUDIT & LOGGING
+// ================================
+
+model AuditLog {
+  id          String    @id @default(uuid())
+  userId      String?
+  action      String
+  resource    String
+  resourceId  String?
+  oldValues   Json?
+  newValues   Json?
+  ipAddress   String?
+  userAgent   String?
+  
+  user        User?     @relation(fields: [userId], references: [id])
+  
+  createdAt   DateTime  @default(now())
+  
+  @@map("audit_logs")
+}
+
+// ================================
+// SYSTEM CONFIGURATION
+// ================================
+
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String
+  type        String   @default("string") // string, number, boolean, json
+  description String?
+  isPublic    Boolean  @default(false)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("system_settings")
+}
+
+model Holiday {
+  id          String    @id @default(uuid())
+  name        String
+  date        DateTime  @db.Date
+  description String?
+  isOptional  Boolean   @default(false)
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  @@unique([name, date])
+  @@map("holidays")
+}

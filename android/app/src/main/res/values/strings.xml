@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Voxo HRMS</string>
+    
+    <!-- Login Screen -->
+    <string name="login_title">Welcome to Voxo HRMS</string>
+    <string name="login_subtitle">Professional HR Management</string>
+    <string name="email_hint">Email</string>
+    <string name="password_hint">Password</string>
+    <string name="login_button">Login</string>
+    <string name="biometric_login">Login with Biometrics</string>
+    <string name="demo_credentials">Demo Credentials</string>
+    
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_attendance">Attendance</string>
+    <string name="nav_leave">Leave</string>
+    <string name="nav_payroll">Payslip</string>
+    <string name="nav_profile">Profile</string>
+    
+    <!-- Home Screen -->
+    <string name="welcome_back">Welcome back</string>
+    <string name="quick_actions">Quick Actions</string>
+    <string name="mark_attendance">Mark Attendance</string>
+    <string name="request_leave">Request Leave</string>
+    <string name="view_payslip">View Payslip</string>
+    
+    <!-- Attendance -->
+    <string name="check_in">Check In</string>
+    <string name="check_out">Check Out</string>
+    <string name="attendance_history">Attendance History</string>
+    <string name="present">Present</string>
+    <string name="absent">Absent</string>
+    <string name="late">Late</string>
+    <string name="half_day">Half Day</string>
+    <string name="on_leave">On Leave</string>
+    
+    <!-- Leave Management -->
+    <string name="apply_leave">Apply Leave</string>
+    <string name="leave_balance">Leave Balance</string>
+    <string name="leave_history">Leave History</string>
+    <string name="annual_leave">Annual Leave</string>
+    <string name="sick_leave">Sick Leave</string>
+    <string name="casual_leave">Casual Leave</string>
+    <string name="pending">Pending</string>
+    <string name="approved">Approved</string>
+    <string name="rejected">Rejected</string>
+    
+    <!-- Payroll -->
+    <string name="current_payslip">Current Payslip</string>
+    <string name="payslip_history">Payslip History</string>
+    <string name="basic_salary">Basic Salary</string>
+    <string name="gross_salary">Gross Salary</string>
+    <string name="net_salary">Net Salary</string>
+    <string name="deductions">Deductions</string>
+    <string name="pf">Provident Fund</string>
+    <string name="esi">ESI</string>
+    <string name="professional_tax">Professional Tax</string>
+    <string name="tds">TDS</string>
+    
+    <!-- Profile -->
+    <string name="personal_info">Personal Information</string>
+    <string name="work_info">Work Information</string>
+    <string name="settings">Settings</string>
+    <string name="logout">Logout</string>
+    <string name="change_password">Change Password</string>
+    <string name="notifications">Notifications</string>
+    <string name="language">Language</string>
+    
+    <!-- Notifications -->
+    <string name="attendance_reminder_title">Attendance Reminder</string>
+    <string name="attendance_reminder_message">Don\'t forget to mark your attendance</string>
+    <string name="leave_approved_title">Leave Approved</string>
+    <string name="leave_rejected_title">Leave Rejected</string>
+    <string name="payslip_generated_title">Payslip Generated</string>
+    
+    <!-- Common -->
+    <string name="loading">Loading...</string>
+    <string name="error">Error</string>
+    <string name="success">Success</string>
+    <string name="retry">Retry</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="save">Save</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="search">Search</string>
+    <string name="filter">Filter</string>
+    <string name="sort">Sort</string>
+    <string name="refresh">Refresh</string>
+    <string name="coming_soon">Coming Soon</string>
+    
+    <!-- Permissions -->
+    <string name="permission_location_title">Location Permission</string>
+    <string name="permission_location_message">This app needs location permission to mark attendance using GPS</string>
+    <string name="permission_camera_title">Camera Permission</string>
+    <string name="permission_camera_message">This app needs camera permission to scan QR codes for attendance</string>
+    
+    <!-- Error Messages -->
+    <string name="error_network">Network error. Please check your connection.</string>
+    <string name="error_login">Invalid email or password</string>
+    <string name="error_permission_location">Location permission is required for GPS attendance</string>
+    <string name="error_permission_camera">Camera permission is required for QR code scanning</string>
+</resources>

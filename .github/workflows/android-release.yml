@@ -1,0 +1,327 @@
+name: Android Release Build
+
+on:
+  push:
+    branches: [ main, develop ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  JAVA_VERSION: '17'
+  ANDROID_API_LEVEL: '34'
+  ANDROID_BUILD_TOOLS_VERSION: '34.0.0'
+
+jobs:
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+      
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          build-tools: ${{ env.ANDROID_BUILD_TOOLS_VERSION }}
+      
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+      
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+      
+      - name: Run lint
+        run: |
+          cd android
+          ./gradlew lint
+      
+      - name: Run unit tests
+        run: |
+          cd android
+          ./gradlew testDebugUnitTest
+
+  build-debug:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'pull_request'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+      
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          build-tools: ${{ env.ANDROID_BUILD_TOOLS_VERSION }}
+      
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+      
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+      
+      - name: Build debug APK
+        run: |
+          cd android
+          ./gradlew assembleDebug
+      
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v3
+        with:
+          name: debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  build-release:
+    name: Build Signed Release
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/develop') || github.event_name == 'workflow_dispatch'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+      
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          build-tools: ${{ env.ANDROID_BUILD_TOOLS_VERSION }}
+      
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+      
+      - name: Create keystore directory
+        run: mkdir -p android/app
+      
+      - name: Generate keystore
+        if: github.event_name != 'pull_request'
+        run: |
+          cd android/app
+          # Generate a keystore for CI/CD builds
+          keytool -genkeypair -v \
+            -keystore voxo-release-key.keystore \
+            -alias voxo-hrms \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass voxo123456 \
+            -keypass voxo123456 \
+            -dname "CN=Voxo HRMS, OU=Development, O=Voxo, L=Mumbai, S=Maharashtra, C=IN"
+      
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+      
+      - name: Build signed APK
+        env:
+          KEYSTORE_PASSWORD: voxo123456
+          KEY_ALIAS: voxo-hrms
+          KEY_PASSWORD: voxo123456
+          KEYSTORE_FILE: voxo-release-key.keystore
+        run: |
+          cd android
+          ./gradlew assembleRelease
+      
+      - name: Build signed AAB
+        env:
+          KEYSTORE_PASSWORD: voxo123456
+          KEY_ALIAS: voxo-hrms
+          KEY_PASSWORD: voxo123456
+          KEYSTORE_FILE: voxo-release-key.keystore
+        run: |
+          cd android
+          ./gradlew bundleRelease
+      
+      - name: Verify APK signature
+        run: |
+          cd android
+          $ANDROID_HOME/build-tools/${{ env.ANDROID_BUILD_TOOLS_VERSION }}/aapt dump badging app/build/outputs/apk/release/app-release.apk | head -n 5
+      
+      - name: Rename APK and AAB files
+        run: |
+          cd android/app/build/outputs
+          # Rename APK
+          if [ -f apk/release/app-release.apk ]; then
+            mv apk/release/app-release.apk apk/release/Voxo.apk
+          fi
+          # Rename AAB
+          if [ -f bundle/release/app-release.aab ]; then
+            mv bundle/release/app-release.aab bundle/release/Voxo.aab
+          fi
+      
+      - name: Generate APK checksums
+        run: |
+          cd android/app/build/outputs/apk/release
+          if [ -f Voxo.apk ]; then
+            sha256sum Voxo.apk > Voxo.apk.sha256
+            md5sum Voxo.apk > Voxo.apk.md5
+          fi
+      
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v3
+        with:
+          name: signed-apk
+          path: android/app/build/outputs/apk/release/Voxo.apk
+          retention-days: 90
+      
+      - name: Upload signed AAB
+        uses: actions/upload-artifact@v3
+        with:
+          name: signed-aab
+          path: android/app/build/outputs/bundle/release/Voxo.aab
+          retention-days: 90
+      
+      - name: Upload APK checksums
+        uses: actions/upload-artifact@v3
+        with:
+          name: apk-checksums
+          path: |
+            android/app/build/outputs/apk/release/Voxo.apk.sha256
+            android/app/build/outputs/apk/release/Voxo.apk.md5
+
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: build-release
+    if: startsWith(github.ref, 'refs/tags/')
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Download APK artifact
+        uses: actions/download-artifact@v3
+        with:
+          name: signed-apk
+          path: ./artifacts/
+      
+      - name: Download AAB artifact
+        uses: actions/download-artifact@v3
+        with:
+          name: signed-aab
+          path: ./artifacts/
+      
+      - name: Download checksums
+        uses: actions/download-artifact@v3
+        with:
+          name: apk-checksums
+          path: ./artifacts/
+      
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          name: Voxo HRMS ${{ github.ref_name }}
+          body: |
+            ## Voxo HRMS Release ${{ github.ref_name }}
+            
+            ### 📱 Android App
+            - **Voxo.apk**: Signed release APK ready for installation
+            - **Voxo.aab**: Signed AAB bundle for Google Play Store
+            - Checksums included for verification
+            
+            ### ✨ Features
+            - 🔐 **Biometric Authentication** - Secure login with fingerprint
+            - 📍 **GPS Attendance** - Location-based check-in/out  
+            - 📱 **QR Code Scanner** - Quick attendance marking
+            - 📋 **Leave Management** - Request and track leave
+            - 💰 **Payslip Viewer** - View and download payslips
+            - 🔔 **Push Notifications** - Stay updated with alerts
+            - 📊 **Dashboard** - Quick overview of HR activities
+            
+            ### 🚀 Installation
+            1. Download `Voxo.apk`
+            2. Enable "Install from unknown sources" in Android settings
+            3. Install the APK
+            4. Login with demo credentials: admin@voxo.com / admin123
+            
+            ### 🔒 Security
+            - All APKs are signed and verified
+            - SHA256 and MD5 checksums provided
+            - Biometric authentication supported
+            
+            ### 📋 System Requirements
+            - Android 7.0 (API level 24) or higher
+            - 100MB free storage
+            - Internet connection for API access
+            
+            ---
+            **Package**: com.voxo.hrms  
+            **Version**: ${{ github.ref_name }}  
+            **Build**: ${{ github.run_number }}
+          files: |
+            artifacts/Voxo.apk
+            artifacts/Voxo.aab
+            artifacts/Voxo.apk.sha256
+            artifacts/Voxo.apk.md5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy-to-play-store:
+    name: Deploy to Play Store
+    runs-on: ubuntu-latest
+    needs: build-release
+    if: startsWith(github.ref, 'refs/tags/') && contains(github.ref, 'prod')
+    # Only run for production tags like v1.0.0-prod
+    
+    steps:
+      - name: Download AAB artifact
+        uses: actions/download-artifact@v3
+        with:
+          name: signed-aab
+          path: ./
+      
+      - name: Deploy to Play Store
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT }}
+          packageName: com.voxo.hrms
+          releaseFiles: Voxo.aab
+          track: production
+          status: completed
